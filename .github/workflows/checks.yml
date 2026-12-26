@@ -1,0 +1,41 @@
+name: Repository checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify data and artifact exclusions
+        shell: bash
+        run: |
+          set -euo pipefail
+          for path in .env .env.local credentials.json private/test model.pem \
+            data/raw.json snapshots/a.json feed.duckdb feed.duckdb.wal \
+            prices.parquet train.npz X.npy model.safetensors checkpoint-01/s.json \
+            weights/params.json model.ckpt predictions/next.json reports/test.html; do
+            git check-ignore -q --no-index "$path" || { echo "Missing ignore rule for $path"; exit 1; }
+          done
+          for path in .env.example src/data/load.py src/models/day.py experiments/round_01/manifest.json; do
+            if git check-ignore -q --no-index "$path"; then echo "Unexpected ignore for $path"; exit 1; fi
+          done
+          ignored="$(git ls-files -ci --exclude-standard)"
+          if [[ -n "$ignored" ]]; then
+            echo "::error::Tracked files match ignore rules. Review in a local checkout."
+            exit 1
+          fi
+      - name: Check Python syntax without importing training code
+        shell: bash
+        run: |
+          git ls-files -z -- '*.py' | xargs -0 -r python3 -m py_compile
